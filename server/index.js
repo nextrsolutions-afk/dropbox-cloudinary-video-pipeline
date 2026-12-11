@@ -138,6 +138,14 @@ async function processVideo(filePath, options = {}) {
   const edited = join(work, "edited.mp4");
   try {
     const token = await dbxToken();
+    const start = options.start_seconds === undefined ? undefined : Number(options.start_seconds);
+    const end = options.end_seconds === undefined ? undefined : Number(options.end_seconds);
+    if ((start !== undefined && (!Number.isFinite(start) || start < 0)) ||
+        (end !== undefined && (!Number.isFinite(end) || end <= 0)) ||
+        (end !== undefined && end <= (start || 0))) {
+      throw new Error("Trim values must be valid, and end_seconds must be greater than start_seconds.");
+    }
+
     const meta = await downloadSource(token, filePath, dropboxSource);
 
     // Stage 1: Dropbox original -> Cloudinary original.
@@ -145,11 +153,6 @@ async function processVideo(filePath, options = {}) {
 
     // Stage 2: Retrieve the Cloudinary-hosted original as FFmpeg's input.
     await downloadCloudinarySource(originalCloud.secure_url, cloudinarySource);
-
-    const start = options.start_seconds === undefined ? undefined : Number(options.start_seconds);
-    const end = options.end_seconds === undefined ? undefined : Number(options.end_seconds);
-    if ((start !== undefined && (!Number.isFinite(start) || start < 0)) ||
-        (end !== undefined && (!Number.isFinite(end) || end <= 0))) throw new Error("Trim values must be valid positive seconds.");
 
     // Stage 3: FFmpeg renders the edit locally on the backend.
     await renderVideo(cloudinarySource, edited, start, end);
