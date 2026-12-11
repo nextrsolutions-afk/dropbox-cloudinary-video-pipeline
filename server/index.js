@@ -1,6 +1,6 @@
 import http from "node:http";
 import { mkdtemp, rm, stat } from "node:fs/promises";
-import { createWriteStream, createReadStream } from "node:fs";
+import { createWriteStream } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, basename } from "node:path";
 import { pipeline } from "node:stream/promises";
