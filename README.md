@@ -1,10 +1,10 @@
 # Dropbox → FFmpeg → Cloudinary → Dropbox
 
-Railway-ready Node.js service for processing approved MP4 videos. It downloads one approved file from Dropbox, makes a vertical 1080x1920 edit with a blurred background and centered original video using FFmpeg, uploads the result to Cloudinary, and saves a separate copy in Dropbox /Video Distribution/Edited. The source is never moved or overwritten.
+Railway-ready Node.js service for processing approved MP4 videos. It downloads one approved file from Dropbox, uploads the original to Cloudinary, retrieves that Cloudinary original for FFmpeg, makes a vertical 1080x1920 edit with a blurred background and centered original video, uploads the rendered result as a separate Cloudinary asset, and saves a separate copy in Dropbox /Video Distribution/Edited. The source is never moved or overwritten.
 
 ## Current implementation
 - Node 22 service with FFmpeg installed in Docker.
-- Dropbox OAuth refresh and single-use temporary-link download.
+- Dropbox OAuth refresh and single-use temporary-link download; original is then uploaded to Cloudinary and retrieved from its secure URL as FFmpeg input.
 - Portrait composition with a blurred source background by default, or a custom image through BACKGROUND_PATH; optional PNG frame/overlay through OVERLAY_PATH.
 - Optional trim via start_seconds and end_seconds in the request.
 - Chunked Dropbox upload session for larger output files.
