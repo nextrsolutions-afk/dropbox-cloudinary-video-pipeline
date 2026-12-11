@@ -242,6 +242,8 @@ const server = http.createServer(async (req, res) => {
     if (!body.file_path.startsWith(INPUT.replace(/\\/$/, "") + "/") || !/\\.mp4$/i.test(body.file_path)) {
       return send(res, 400, { error: "Only MP4 files inside the approved New folder can be processed." });
     }
+    // Re-check after reading the request body; concurrent requests can both pass the initial check while their bodies are still arriving.
+    if (activeJobId !== null) return send(res, 409, { error: "Another video is already being processed. Try again after it finishes." });
     const job = startJob(body.file_path, body);
     return send(res, 202, { job_id: job.job_id, status: job.status, poll_url: "/jobs/" + job.job_id });
   } catch (error) {
