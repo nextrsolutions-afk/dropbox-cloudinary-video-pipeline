@@ -1,0 +1,10 @@
+name = "dropbox-cloudinary-video-pipeline"
+main = "src/index.js"
+compatibility_date = "2026-12-11"
+
+[vars]
+DROPBOX_INPUT_FOLDER = "/Video Distribution/01 - NEW"
+DROPBOX_OUTPUT_FOLDER = "/Video Distribution/Edited"
+CLOUDINARY_FOLDER = "dropbox-video-pipeline"
+MAX_VIDEO_BYTES = "524288000"
+# Set CLOUDINARY_EAGER_TRANSFORMATION only after validating the desired edit preset.
