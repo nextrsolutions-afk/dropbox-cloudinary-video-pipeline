@@ -20,10 +20,10 @@ export function renderVideo(input, output, start, end, env = process.env) {
     const foregroundGraph = background
       ? "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease[fg]"
       : "[fg0]scale=1080:1920:force_original_aspect_ratio=decrease[fg]";
-    let graph = backgroundGraph + ";" + foregroundGraph + ";[bg][fg]overlay=(W-w)/2:(H-h)/2[base]";
+    let graph = backgroundGraph + ";" + foregroundGraph + ";[bg][fg]overlay=(W-w)/2:(H-h)/2:shortest=1[base]";
     if (overlay) {
       const overlayIndex = background ? 2 : 1;
-      graph += ";[" + overlayIndex + ":v]scale=1080:1920[ov];[base][ov]overlay=0:0,format=yuv420p[v]";
+      graph += ";[" + overlayIndex + ":v]scale=1080:1920[ov];[base][ov]overlay=0:0:shortest=1,format=yuv420p[v]";
     } else {
       graph += ";[base]format=yuv420p[v]";
     }
