@@ -68,13 +68,26 @@ function runFfmpeg(input, output, start, end) {
       if (duration <= 0) return reject(new Error("end_seconds must be greater than start_seconds."));
       args.push("-t", String(duration));
     }
-    // Portrait composition: blurred full-frame background with a centered,
-    // proportionally fitted original video. Optional PNG overlay is composited last.
+    // Portrait composition supports either a supplied background image or a
+    // blurred copy of the source. Optional PNG frame/overlay is composited last.
+    const background = process.env.BACKGROUND_PATH;
     const overlay = process.env.OVERLAY_PATH;
-    const graph = overlay
-      ? "[0:v]split=2[bg0][fg0];[bg0]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=24:8[bg];[fg0]scale=1080:1920:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2[base];[1:v]scale=1080:1920[ov];[base][ov]overlay=0:0,format=yuv420p[v]"
-      : "[0:v]split=2[bg0][fg0];[bg0]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=24:8[bg];[fg0]scale=1080:1920:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,format=yuv420p[v]";
-    if (overlay) args.push("-i", overlay);
+    if (background) args.push("-loop", "1", "-i", background);
+    if (overlay) args.push("-loop", "1", "-i", overlay);
+    const foregroundIndex = 0;
+    const backgroundGraph = background
+      ? "[1:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920[bg]"
+      : "[0:v]split=2[bg0][fg0];[bg0]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=24:8[bg]";
+    const foregroundGraph = background
+      ? "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease[fg]"
+      : "[fg0]scale=1080:1920:force_original_aspect_ratio=decrease[fg]";
+    let graph = backgroundGraph + ";" + foregroundGraph + ";[bg][fg]overlay=(W-w)/2:(H-h)/2[base]";
+    if (overlay) {
+      const overlayIndex = background ? 2 : 1;
+      graph += ";[" + overlayIndex + ":v]scale=1080:1920[ov];[base][ov]overlay=0:0,format=yuv420p[v]";
+    } else {
+      graph += ";[base]format=yuv420p[v]";
+    }
     args.push("-filter_complex", graph, "-map", "[v]", "-map", "0:a?", "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "-y", output);
     const p = spawn("ffmpeg", args, { stdio: ["ignore", "ignore", "pipe"] });
     let err = "";
@@ -168,7 +181,7 @@ async function processVideo(filePath, options = {}) {
       source: meta.path_display || filePath,
       output: saved.path_display || out,
       cloudinary_url: cloud.secure_url,
-      edit: "1080x1920 portrait composition with blurred background and centered original video" + (process.env.OVERLAY_PATH ? " plus configured PNG overlay" : ""),
+      edit: "1080x1920 portrait composition with blurred background and centered original video" + (process.env.BACKGROUND_PATH ? " with configured background image" : " with blurred source background") + (process.env.OVERLAY_PATH ? " plus configured PNG frame/overlay" : ""),
       original_preserved: true
     };
   } finally {
