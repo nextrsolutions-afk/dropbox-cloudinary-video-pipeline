@@ -75,7 +75,7 @@ function runFfmpeg(input, output, start, end) {
       ? "[0:v]split=2[bg0][fg0];[bg0]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=24:8[bg];[fg0]scale=1080:1920:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2[base];[1:v]scale=1080:1920[ov];[base][ov]overlay=0:0,format=yuv420p[v]"
       : "[0:v]split=2[bg0][fg0];[bg0]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=24:8[bg];[fg0]scale=1080:1920:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,format=yuv420p[v]";
     if (overlay) args.push("-i", overlay);
-    args.push("-filter_complex", graph, "-map", "[v]", "-map", "0:a?", "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "-shortest", "-y", output);
+    args.push("-filter_complex", graph, "-map", "[v]", "-map", "0:a?", "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "-y", output);
     const p = spawn("ffmpeg", args, { stdio: ["ignore", "ignore", "pipe"] });
     let err = "";
     p.stderr.on("data", d => { err += d.toString(); if (err.length > 4000) err = err.slice(-4000); });
@@ -178,9 +178,9 @@ async function processVideo(filePath, options = {}) {
 const server = http.createServer(async (req, res) => {
   if (req.method === "GET" && req.url === "/health") return send(res, 200, { ok: true, service: "dropbox-cloudinary-video-pipeline" });
   if (req.method !== "POST" || req.url !== "/process") return send(res, 404, { error: "Not found" });
-  const secret = required("PIPELINE_SECRET");
-  if (req.headers.authorization !== "Bearer " + secret) return send(res, 401, { error: "Unauthorized" });
   try {
+    const secret = required("PIPELINE_SECRET");
+    if (req.headers.authorization !== "Bearer " + secret) return send(res, 401, { error: "Unauthorized" });
     let raw = "";
     for await (const chunk of req) { raw += chunk; if (raw.length > 16_384) throw new Error("Request body too large."); }
     const body = JSON.parse(raw || "{}");
