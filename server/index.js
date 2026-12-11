@@ -96,6 +96,14 @@ function runFfmpeg(input, output, start, end) {
     p.on("close", code => code === 0 ? resolve() : reject(new Error("FFmpeg edit failed: " + err.slice(-1200))));
   });
 }
+async function downloadCloudinarySource(url, dest) {
+  const r = await fetch(url, { redirect: "follow" });
+  if (!r.ok || !r.body) throw new Error("Could not retrieve the Cloudinary source video (" + r.status + ").");
+  await pipeline(r.body, createWriteStream(dest));
+  const size = (await stat(dest)).size;
+  if (!size) throw new Error("Cloudinary source download was empty.");
+  if (size > MAX_BYTES) throw new Error("Cloudinary source exceeds the configured video size limit.");
+}
 async function uploadCloudinary(file, publicId) {
   cloudinary.config({
     cloud_name: required("CLOUDINARY_CLOUD_NAME"),
@@ -163,25 +171,42 @@ async function processVideo(filePath, options = {}) {
   if (!filePath.startsWith(INPUT.replace(/\/$/, "") + "/")) throw new Error("Only videos inside the approved New folder can be processed.");
   if (!/\.mp4$/i.test(filePath)) throw new Error("Only MP4 videos are currently supported.");
   const work = await mkdtemp(join(tmpdir(), "video-pipeline-"));
-  const source = join(work, "source.mp4");
+  const dropboxSource = join(work, "dropbox-source.mp4");
+  const cloudinarySource = join(work, "cloudinary-source.mp4");
   const edited = join(work, "edited.mp4");
   try {
     const token = await dbxToken();
-    const meta = await downloadSource(token, filePath, source);
+    const meta = await downloadSource(token, filePath, dropboxSource);
+
+    // Stage 1: Dropbox original -> Cloudinary original.
+    const originalCloud = await uploadCloudinary(dropboxSource, "original-" + randomUUID());
+
+    // Stage 2: Retrieve the Cloudinary-hosted original as FFmpeg's input.
+    await downloadCloudinarySource(originalCloud.secure_url, cloudinarySource);
+
     const start = options.start_seconds === undefined ? undefined : Number(options.start_seconds);
     const end = options.end_seconds === undefined ? undefined : Number(options.end_seconds);
     if ((start !== undefined && (!Number.isFinite(start) || start < 0)) ||
         (end !== undefined && (!Number.isFinite(end) || end <= 0))) throw new Error("Trim values must be valid positive seconds.");
-    await runFfmpeg(source, edited, start, end);
-    const cloud = await uploadCloudinary(edited, randomUUID());
+
+    // Stage 3: FFmpeg renders the edit locally on the backend.
+    await runFfmpeg(cloudinarySource, edited, start, end);
+
+    // Stage 4: Upload the rendered output to Cloudinary.
+    const finalCloud = await uploadCloudinary(edited, "edited-" + randomUUID());
+
+    // Stage 5: Save the final rendered bytes as a new Dropbox file.
     const out = OUTPUT.replace(/\/$/, "") + "/" + safeName(meta.name || filePath);
     const saved = await dropboxUpload(token, out, edited);
     return {
       status: "completed",
       source: meta.path_display || filePath,
       output: saved.path_display || out,
-      cloudinary_url: cloud.secure_url,
-      edit: "1080x1920 portrait composition with blurred background and centered original video" + (process.env.BACKGROUND_PATH ? " with configured background image" : " with blurred source background") + (process.env.OVERLAY_PATH ? " plus configured PNG frame/overlay" : ""),
+      cloudinary_original_url: originalCloud.secure_url,
+      cloudinary_edited_url: finalCloud.secure_url,
+      edit: "1080x1920 portrait composition with centered video and " +
+        (process.env.BACKGROUND_PATH ? "configured background image" : "blurred source background") +
+        (process.env.OVERLAY_PATH ? " plus configured PNG frame/overlay" : ""),
       original_preserved: true
     };
   } finally {
