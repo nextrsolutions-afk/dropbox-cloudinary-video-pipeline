@@ -4,7 +4,7 @@ import { createWriteStream, createReadStream } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, basename } from "node:path";
 import { pipeline } from "node:stream/promises";
-import { spawn } from "node:child_process";
+import { renderVideo } from "./ffmpeg.js";
 import { randomUUID } from "node:crypto";
 import { v2 as cloudinary } from "cloudinary";
 
@@ -57,44 +57,6 @@ async function downloadSource(token, path, dest) {
   if (!r.ok || !r.body) throw new Error("Could not download the Dropbox source video (" + r.status + ").");
   await pipeline(r.body, createWriteStream(dest));
   return meta;
-}
-function runFfmpeg(input, output, start, end) {
-  return new Promise((resolve, reject) => {
-    const args = [];
-    if (start !== undefined) args.push("-ss", String(start));
-    args.push("-i", input);
-    if (end !== undefined) {
-      const duration = end - (start || 0);
-      if (duration <= 0) return reject(new Error("end_seconds must be greater than start_seconds."));
-      args.push("-t", String(duration));
-    }
-    // Portrait composition supports either a supplied background image or a
-    // blurred copy of the source. Optional PNG frame/overlay is composited last.
-    const background = process.env.BACKGROUND_PATH;
-    const overlay = process.env.OVERLAY_PATH;
-    if (background) args.push("-loop", "1", "-i", background);
-    if (overlay) args.push("-loop", "1", "-i", overlay);
-    const foregroundIndex = 0;
-    const backgroundGraph = background
-      ? "[1:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920[bg]"
-      : "[0:v]split=2[bg0][fg0];[bg0]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=24:8[bg]";
-    const foregroundGraph = background
-      ? "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease[fg]"
-      : "[fg0]scale=1080:1920:force_original_aspect_ratio=decrease[fg]";
-    let graph = backgroundGraph + ";" + foregroundGraph + ";[bg][fg]overlay=(W-w)/2:(H-h)/2[base]";
-    if (overlay) {
-      const overlayIndex = background ? 2 : 1;
-      graph += ";[" + overlayIndex + ":v]scale=1080:1920[ov];[base][ov]overlay=0:0,format=yuv420p[v]";
-    } else {
-      graph += ";[base]format=yuv420p[v]";
-    }
-    args.push("-filter_complex", graph, "-map", "[v]", "-map", "0:a?", "-c:v", "libx264", "-preset", "veryfast", "-crf", "21", "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", "-y", output);
-    const p = spawn("ffmpeg", args, { stdio: ["ignore", "ignore", "pipe"] });
-    let err = "";
-    p.stderr.on("data", d => { err += d.toString(); if (err.length > 4000) err = err.slice(-4000); });
-    p.on("error", reject);
-    p.on("close", code => code === 0 ? resolve() : reject(new Error("FFmpeg edit failed: " + err.slice(-1200))));
-  });
 }
 async function downloadCloudinarySource(url, dest) {
   const r = await fetch(url, { redirect: "follow" });
@@ -190,7 +152,7 @@ async function processVideo(filePath, options = {}) {
         (end !== undefined && (!Number.isFinite(end) || end <= 0))) throw new Error("Trim values must be valid positive seconds.");
 
     // Stage 3: FFmpeg renders the edit locally on the backend.
-    await runFfmpeg(cloudinarySource, edited, start, end);
+    await renderVideo(cloudinarySource, edited, start, end);
 
     // Stage 4: Upload the rendered output to Cloudinary.
     const finalCloud = await uploadCloudinary(edited, "edited-" + randomUUID());
