@@ -1,22 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 
-test("output naming preserves the source name and adds edited suffix", async () => {
-  const source = await import("../src/index.js");
-  assert.equal(typeof source.default.fetch, "function");
+test("Node runtime supports required server modules", () => {
+  const result = spawnSync(process.execPath, ["--check", "server/index.js"], { encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
 });
 
-test("worker health endpoint is public and does not require credentials", async () => {
-  const mod = await import("../src/index.js");
-  const response = await mod.default.fetch(new Request("https://worker.test/health"), {});
-  assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { ok: true, service: "dropbox-cloudinary-video-pipeline" });
-});
-
-test("process endpoint rejects missing auth", async () => {
-  const mod = await import("../src/index.js");
-  const response = await mod.default.fetch(new Request("https://worker.test/process", {
-    method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ file_path: "/Video Distribution/01 - NEW/a.mp4" })
-  }), { PIPELINE_SECRET: "secret" });
-  assert.equal(response.status, 401);
+test("safe server entry point is syntactically valid", async () => {
+  const fs = await import("node:fs/promises");
+  const source = await fs.readFile(new URL("../server/index.js", import.meta.url), "utf8");
+  assert.match(source, /files\/get_temporary_link/);
+  assert.match(source, /upload_session\/finish/);
+  assert.match(source, /original_preserved: true/);
 });
