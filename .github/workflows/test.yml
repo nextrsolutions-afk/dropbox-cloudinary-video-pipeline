@@ -12,10 +12,16 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
+      - name: Install FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
       - run: npm install --ignore-scripts
       - name: Check Worker syntax
         run: node --check src/index.js
       - name: Check FFmpeg backend syntax
         run: node --check server/index.js
-      - name: Run automated tests
+      - name: Check FFmpeg renderer syntax
+        run: node --check server/ffmpeg.js
+      - name: Run automated and real-media tests
         run: npm test
