@@ -178,19 +178,74 @@ async function processVideo(filePath, options = {}) {
     await rm(work, { recursive: true, force: true });
   }
 }
+const jobs = new Map();
+let activeJobId = null;
+
+function trimJobHistory() {
+  if (jobs.size <= 50) return;
+  for (const [id, job] of jobs) {
+    if (jobs.size <= 50) break;
+    if (job.status === "completed" || job.status === "failed") jobs.delete(id);
+  }
+}
+
+function startJob(filePath, options) {
+  const id = randomUUID();
+  const job = { job_id: id, status: "queued", created_at: new Date().toISOString() };
+  jobs.set(id, job);
+  activeJobId = id;
+  setImmediate(async () => {
+    job.status = "processing";
+    job.started_at = new Date().toISOString();
+    try {
+      job.result = await processVideo(filePath, options);
+      job.status = "completed";
+    } catch (error) {
+      job.status = "failed";
+      job.error = error instanceof Error ? error.message : String(error);
+    } finally {
+      job.finished_at = new Date().toISOString();
+      if (activeJobId === id) activeJobId = null;
+      trimJobHistory();
+    }
+  });
+  return job;
+}
+
 const server = http.createServer(async (req, res) => {
-  if (req.method === "GET" && req.url === "/health") return send(res, 200, { ok: true, service: "dropbox-cloudinary-video-pipeline" });
-  if (req.method !== "POST" || req.url !== "/process") return send(res, 404, { error: "Not found" });
+  if (req.method === "GET" && req.url === "/health") {
+    return send(res, 200, { ok: true, service: "dropbox-cloudinary-video-pipeline", busy: activeJobId !== null });
+  }
   try {
     const secret = required("PIPELINE_SECRET");
     if (req.headers.authorization !== "Bearer " + secret) return send(res, 401, { error: "Unauthorized" });
+
+    if (req.method === "GET" && req.url.startsWith("/jobs/")) {
+      const id = req.url.slice("/jobs/".length);
+      if (!/^[a-f0-9-]{36}$/i.test(id)) return send(res, 400, { error: "Invalid job ID." });
+      const job = jobs.get(id);
+      return job ? send(res, 200, job) : send(res, 404, { error: "Job not found or expired." });
+    }
+
+    if (req.method !== "POST" || req.url !== "/process") return send(res, 404, { error: "Not found" });
+    if (activeJobId !== null) return send(res, 409, { error: "Another video is already being processed. Try again after it finishes." });
+
     let raw = "";
-    for await (const chunk of req) { raw += chunk; if (raw.length > 16_384) throw new Error("Request body too large."); }
+    for await (const chunk of req) {
+      raw += chunk;
+      if (raw.length > 16_384) throw new Error("Request body too large.");
+    }
     const body = JSON.parse(raw || "{}");
-    if (typeof body.file_path !== "string" || !body.file_path.startsWith("/")) return send(res, 400, { error: "file_path must be an absolute Dropbox path." });
-    return send(res, 200, await processVideo(body.file_path, body));
-  } catch (e) {
-    return send(res, 500, { status: "failed", error: e instanceof Error ? e.message : String(e) });
+    if (typeof body.file_path !== "string" || !body.file_path.startsWith("/")) {
+      return send(res, 400, { error: "file_path must be an absolute Dropbox path." });
+    }
+    if (!body.file_path.startsWith(INPUT.replace(/\\/$/, "") + "/") || !/\\.mp4$/i.test(body.file_path)) {
+      return send(res, 400, { error: "Only MP4 files inside the approved New folder can be processed." });
+    }
+    const job = startJob(body.file_path, body);
+    return send(res, 202, { job_id: job.job_id, status: job.status, poll_url: "/jobs/" + job.job_id });
+  } catch (error) {
+    return send(res, 500, { status: "failed", error: error instanceof Error ? error.message : String(error) });
   }
 });
 const port = Number(process.env.PORT || 3000);
