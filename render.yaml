@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: dropbox-cloudinary-video-pipeline
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: PIPELINE_SECRET
+        sync: false
+      - key: DROPBOX_APP_KEY
+        sync: false
+      - key: DROPBOX_APP_SECRET
+        sync: false
+      - key: DROPBOX_REFRESH_TOKEN
+        sync: false
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false
+      - key: DROPBOX_INPUT_FOLDER
+        value: /Video Distribution/01 - NEW
+      - key: DROPBOX_OUTPUT_FOLDER
+        value: /Video Distribution/Edited
+      - key: CLOUDINARY_FOLDER
+        value: dropbox-video-pipeline
+      - key: MAX_VIDEO_BYTES
+        value: "524288000"
