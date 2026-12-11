@@ -79,14 +79,18 @@ async function uploadCloudinary(env, bytes, filename, transformation) {
   const apiSecret = required(env, "CLOUDINARY_API_SECRET");
   const timestamp = Math.floor(Date.now() / 1000).toString();
   const folder = env.CLOUDINARY_FOLDER || "dropbox-video-pipeline";
+  // Cloudinary signs every upload parameter that affects the request.
+  // Include eager in the canonical signature; appending it after signing causes
+  // an invalid-signature response whenever a transformation is configured.
   const params = { folder, public_id: filename.replace(/\.mp4$/i, ""), timestamp };
+  if (transformation) params.eager = transformation;
   const signature = await cloudinarySignature(params, apiSecret);
   const form = new FormData();
   form.append("file", new Blob([bytes], { type: "video/mp4" }), filename);
   for (const [k, v] of Object.entries(params)) form.append(k, v);
   form.append("api_key", apiKey);
   form.append("signature", signature);
-  if (transformation) form.append("eager", transformation);
+  // eager is already included in params and therefore in the signature.
   const res = await fetch("https://api.cloudinary.com/v1_1/" + cloud + "/video/upload", { method: "POST", body: form });
   const data = await res.json();
   if (!res.ok) throw new Error("Cloudinary upload failed: " + res.status + " " + JSON.stringify(data));
