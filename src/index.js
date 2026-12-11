@@ -115,10 +115,14 @@ async function processOne(env, filePath) {
   const { meta, bytes } = await getDropboxFile(env, token, filePath);
   const outputName = safeFilename(meta.name);
   const outputPath = outputFolder.replace(/\/$/, "") + "/" + outputName;
-  const cloud = await uploadCloudinary(env, bytes, outputName, env.CLOUDINARY_EAGER_TRANSFORMATION || "");
+  const transformation = env.CLOUDINARY_EAGER_TRANSFORMATION;
+  if (!transformation) throw new Error("CLOUDINARY_EAGER_TRANSFORMATION is not configured; refusing to label an unchanged original as edited.");
+  const cloud = await uploadCloudinary(env, bytes, outputName, transformation);
   if (!cloud.secure_url || !cloud.public_id) throw new Error("Cloudinary did not return a delivery URL/public_id.");
-  // Download the actual derived MP4 bytes from Cloudinary, then save those bytes to Dropbox.
-  const deliveryUrl = cloud.secure_url;
+  const eager = Array.isArray(cloud.eager) ? cloud.eager.find(item => item.secure_url) : null;
+  if (!eager) throw new Error("Cloudinary did not return a transformed eager asset. Check the transformation and eager processing settings.");
+  // Download the actual derived MP4 bytes from the transformed eager URL, not the original secure_url.
+  const deliveryUrl = eager.secure_url;
   const derived = await fetch(deliveryUrl);
   if (!derived.ok) throw new Error("Cloudinary delivery download failed: " + derived.status);
   const finalBytes = await derived.arrayBuffer();
@@ -130,9 +134,7 @@ async function processOne(env, filePath) {
     cloudinary_public_id: cloud.public_id,
     cloudinary_url: deliveryUrl,
     original_preserved: true,
-    note: env.CLOUDINARY_EAGER_TRANSFORMATION
-      ? "Configured Cloudinary eager transformation was requested; verify the returned delivery asset before production batch use."
-      : "No visual edit preset is configured yet. This run validates import, hosting, and Dropbox delivery; it does not claim a creative edit."
+    note: "Downloaded the Cloudinary eager transformed MP4 and saved it as a separate Dropbox file. Review the edit before batch processing."
   };
 }
 export default {
