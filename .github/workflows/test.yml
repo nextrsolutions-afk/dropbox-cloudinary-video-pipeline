@@ -7,30 +7,46 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Install backend dependencies
-        run: npm install --no-audit --no-fund
-      - name: Ensure FFmpeg is available
+      - name: Capture complete verification diagnostics
+        shell: bash
         run: |
-          if ! command -v ffmpeg >/dev/null 2>&1; then
-            sudo apt-get update
-            sudo apt-get install -y ffmpeg
-          fi
-          ffmpeg -version
-          ffprobe -version
-      - name: Check Worker syntax
-        run: node --check src/index.js
-      - name: Check backend syntax
-        run: node --check server/index.js
-      - name: Check FFmpeg renderer syntax
-        run: node --check server/ffmpeg.js
-      - name: Run FFmpeg and API integration tests
-        run: npm test
+          set -o pipefail
+          {
+            set -e
+            echo "=== RUNTIME ==="
+            node --version
+            npm --version
+            echo "=== INSTALL ==="
+            npm install --no-audit --no-fund
+            echo "=== FFMPEG INSTALL ==="
+            if ! command -v ffmpeg >/dev/null 2>&1; then
+              sudo apt-get update
+              sudo apt-get install -y ffmpeg
+            fi
+            ffmpeg -version
+            ffprobe -version
+            echo "=== SYNTAX CHECKS ==="
+            node --check src/index.js
+            node --check server/index.js
+            node --check server/ffmpeg.js
+            echo "=== TEST SUITE ==="
+            npm test
+          } 2>&1 | tee verification.log
+      - name: Preserve diagnostics even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verification-diagnostics-${{ github.run_id }}
+          path: verification.log
+          if-no-files-found: warn
+          retention-days: 7
