@@ -83,6 +83,12 @@ jobs:
             process.exit(1);
           }
           console.log('PASS: all six required secret names are present and non-empty.');
+          for (const key of ['DROPBOX_APP_KEY', 'DROPBOX_APP_SECRET', 'DROPBOX_REFRESH_TOKEN']) {
+            const value = process.env[key];
+            if (value !== value.trim()) {
+              console.error('WARNING: ' + key + ' contains leading or trailing whitespace; value is not shown.');
+            }
+          }
 
           async function checkDropbox() {
             const body = new URLSearchParams({
@@ -103,7 +109,10 @@ jobs:
             if (!response.ok) {
               const error = await response.json().catch(() => ({}));
               const code = typeof error.error === 'string' ? error.error : 'unknown_error';
-              console.error('FAIL: Dropbox OAuth rejected the saved credentials (HTTP ' + response.status + ', code: ' + code + ').');
+              const detail = typeof error.error_description === 'string'
+                ? error.error_description.replace(/[\\r\\n\\t]/g, ' ').slice(0, 180)
+                : 'no additional description';
+              console.error('FAIL: Dropbox OAuth rejected the saved credentials (HTTP ' + response.status + ', code: ' + code + ', detail: ' + detail + ').');
               return false;
             }
             const data = await response.json();
