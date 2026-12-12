@@ -29,12 +29,18 @@ function safeName(name) {
 async function dbxToken() {
   const body = new URLSearchParams({
     grant_type: "refresh_token",
-    refresh_token: required("DROPBOX_REFRESH_TOKEN"),
-    client_id: required("DROPBOX_APP_KEY"),
-    client_secret: required("DROPBOX_APP_SECRET")
+    refresh_token: required("DROPBOX_REFRESH_TOKEN")
   });
+  const auth = Buffer.from(
+    required("DROPBOX_APP_KEY") + ":" + required("DROPBOX_APP_SECRET")
+  ).toString("base64");
   const r = await fetch("https://api.dropbox.com/oauth2/token", {
-    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded" }, body
+    method: "POST",
+    headers: {
+      authorization: "Basic " + auth,
+      "content-type": "application/x-www-form-urlencoded"
+    },
+    body
   });
   if (!r.ok) throw new Error("Dropbox sign-in refresh failed (" + r.status + ").");
   return (await r.json()).access_token;
