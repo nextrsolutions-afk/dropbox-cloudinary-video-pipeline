@@ -57,6 +57,94 @@ jobs:
           path: verification.log
           if-no-files-found: warn
           retention-days: 7
+
+  credentials-check:
+    if: ${{ github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validate Dropbox and Cloudinary credentials without exposing them
+        env:
+          DROPBOX_APP_KEY: ${{ secrets.DROPBOX_APP_KEY }}
+          DROPBOX_APP_SECRET: ${{ secrets.DROPBOX_APP_SECRET }}
+          DROPBOX_REFRESH_TOKEN: ${{ secrets.DROPBOX_REFRESH_TOKEN }}
+          CLOUDINARY_CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
+          CLOUDINARY_API_KEY: ${{ secrets.CLOUDINARY_API_KEY }}
+          CLOUDINARY_API_SECRET: ${{ secrets.CLOUDINARY_API_SECRET }}
+        run: |
+          node <<'NODE'
+          const required = [
+            'DROPBOX_APP_KEY', 'DROPBOX_APP_SECRET', 'DROPBOX_REFRESH_TOKEN',
+            'CLOUDINARY_CLOUD_NAME', 'CLOUDINARY_API_KEY', 'CLOUDINARY_API_SECRET'
+          ];
+          const missing = required.filter((key) => !process.env[key]);
+          if (missing.length) {
+            console.error('MISSING GitHub Actions secrets: ' + missing.join(', '));
+            process.exit(1);
+          }
+          console.log('PASS: all six required secret names are present and non-empty.');
+
+          async function checkDropbox() {
+            const body = new URLSearchParams({
+              grant_type: 'refresh_token',
+              refresh_token: process.env.DROPBOX_REFRESH_TOKEN
+            });
+            const auth = Buffer.from(
+              process.env.DROPBOX_APP_KEY + ':' + process.env.DROPBOX_APP_SECRET
+            ).toString('base64');
+            const response = await fetch('https://api.dropbox.com/oauth2/token', {
+              method: 'POST',
+              headers: {
+                Authorization: 'Basic ' + auth,
+                'Content-Type': 'application/x-www-form-urlencoded'
+              },
+              body
+            });
+            if (!response.ok) {
+              console.error('FAIL: Dropbox OAuth rejected the saved app credentials or refresh token (HTTP ' + response.status + ').');
+              return false;
+            }
+            const data = await response.json();
+            if (!data.access_token) {
+              console.error('FAIL: Dropbox returned no access token.');
+              return false;
+            }
+            console.log('PASS: Dropbox app key, app secret, and refresh token were accepted. Token value was not printed.');
+            return true;
+          }
+
+          async function checkCloudinary() {
+            const cloud = encodeURIComponent(process.env.CLOUDINARY_CLOUD_NAME);
+            const auth = Buffer.from(
+              process.env.CLOUDINARY_API_KEY + ':' + process.env.CLOUDINARY_API_SECRET
+            ).toString('base64');
+            const response = await fetch('https://api.cloudinary.com/v1_1/' + cloud + '/ping', {
+              headers: { Authorization: 'Basic ' + auth }
+            });
+            if (!response.ok) {
+              console.error('FAIL: Cloudinary rejected the Cloud Name/API Key/API Secret combination (HTTP ' + response.status + ').');
+              return false;
+            }
+            const data = await response.json();
+            if (data.status !== 'ok') {
+              console.error('FAIL: Cloudinary ping did not return status ok.');
+              return false;
+            }
+            console.log('PASS: Cloudinary Cloud Name, API Key, and API Secret were accepted.');
+            return true;
+          }
+
+          const results = await Promise.allSettled([checkDropbox(), checkCloudinary()]);
+          const ok = results.every((result) => result.status === 'fulfilled' && result.value === true);
+          if (!ok) {
+            for (const result of results) {
+              if (result.status === 'rejected') console.error('FAIL: credential check request failed: ' + String(result.reason?.message || 'network error'));
+            }
+            process.exit(1);
+          }
+          console.log('SUCCESS: both connected services passed live credential checks.');
+          NODE
+
   process-video:
     if: ${{ github.event_name == 'workflow_dispatch' }}
     needs: verify
