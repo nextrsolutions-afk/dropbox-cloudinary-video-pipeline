@@ -1,0 +1,67 @@
+name: Free FFmpeg video processor
+
+on:
+  workflow_dispatch:
+    inputs:
+      file_path:
+        description: Full Dropbox path of one approved MP4 inside the New folder
+        required: true
+        type: string
+        default: "/Video Distribution/01 - NEW/lv_7551764353024920885_20261019163130.mp4"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: free-video-processor
+  cancel-in-progress: false
+
+jobs:
+  process-video:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout pipeline
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Verify FFmpeg
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg
+          ffmpeg -version
+          ffprobe -version
+
+      - name: Validate required secrets
+        env:
+          DROPBOX_APP_KEY: ${{ secrets.DROPBOX_APP_KEY }}
+          DROPBOX_APP_SECRET: ${{ secrets.DROPBOX_APP_SECRET }}
+          DROPBOX_REFRESH_TOKEN: ${{ secrets.DROPBOX_REFRESH_TOKEN }}
+          CLOUDINARY_CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
+          CLOUDINARY_API_KEY: ${{ secrets.CLOUDINARY_API_KEY }}
+          CLOUDINARY_API_SECRET: ${{ secrets.CLOUDINARY_API_SECRET }}
+        run: |
+          for key in DROPBOX_APP_KEY DROPBOX_APP_SECRET DROPBOX_REFRESH_TOKEN CLOUDINARY_CLOUD_NAME CLOUDINARY_API_KEY CLOUDINARY_API_SECRET; do
+            if [ -z "${!key}" ]; then echo "::error::Missing GitHub Actions secret: $key"; exit 1; fi
+          done
+
+      - name: Process one Dropbox video with FFmpeg
+        env:
+          DROPBOX_APP_KEY: ${{ secrets.DROPBOX_APP_KEY }}
+          DROPBOX_APP_SECRET: ${{ secrets.DROPBOX_APP_SECRET }}
+          DROPBOX_REFRESH_TOKEN: ${{ secrets.DROPBOX_REFRESH_TOKEN }}
+          CLOUDINARY_CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
+          CLOUDINARY_API_KEY: ${{ secrets.CLOUDINARY_API_KEY }}
+          CLOUDINARY_API_SECRET: ${{ secrets.CLOUDINARY_API_SECRET }}
+          DROPBOX_INPUT_FOLDER: "/Video Distribution/01 - NEW"
+          DROPBOX_OUTPUT_FOLDER: "/Video Distribution/Edited"
+          CLOUDINARY_FOLDER: "dropbox-video-pipeline"
+          MAX_VIDEO_BYTES: "524288000"
+        run: node scripts/process-one.js "${{ inputs.file_path }}"
