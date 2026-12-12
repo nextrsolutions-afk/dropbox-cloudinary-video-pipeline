@@ -3,6 +3,7 @@ import { mkdtemp, rm, stat } from "node:fs/promises";
 import { createWriteStream } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, basename } from "node:path";
+import { pathToFileURL } from "node:url";
 import { pipeline } from "node:stream/promises";
 import { renderVideo } from "./ffmpeg.js";
 import { randomUUID } from "node:crypto";
@@ -129,7 +130,7 @@ async function dropboxUpload(token, path, file) {
     await handle.close();
   }
 }
-async function processVideo(filePath, options = {}) {
+export async function processVideo(filePath, options = {}) {
   const inputRoot = INPUT.endsWith("/") ? INPUT.slice(0, -1) : INPUT;
   if (!filePath.startsWith(inputRoot + "/")) throw new Error("Only videos inside the approved New folder can be processed.");
   if (!filePath.toLowerCase().endsWith(".mp4")) throw new Error("Only MP4 videos are currently supported.");
@@ -252,5 +253,7 @@ const server = http.createServer(async (req, res) => {
     return send(res, 500, { status: "failed", error: error instanceof Error ? error.message : String(error) });
   }
 });
-const port = Number(process.env.PORT || 3000);
-server.listen(port, "0.0.0.0", () => process.stdout.write("Video pipeline listening on " + port + "\n"));
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const port = Number(process.env.PORT || 3000);
+  server.listen(port, "0.0.0.0", () => process.stdout.write("Video pipeline listening on " + port + "\n"));
+}
