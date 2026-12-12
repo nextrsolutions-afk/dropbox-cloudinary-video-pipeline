@@ -101,7 +101,9 @@ jobs:
               body
             });
             if (!response.ok) {
-              console.error('FAIL: Dropbox OAuth rejected the saved app credentials or refresh token (HTTP ' + response.status + ').');
+              const error = await response.json().catch(() => ({}));
+              const code = typeof error.error === 'string' ? error.error : 'unknown_error';
+              console.error('FAIL: Dropbox OAuth rejected the saved credentials (HTTP ' + response.status + ', code: ' + code + ').');
               return false;
             }
             const data = await response.json();
