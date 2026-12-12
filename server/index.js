@@ -130,8 +130,9 @@ async function dropboxUpload(token, path, file) {
   }
 }
 async function processVideo(filePath, options = {}) {
-  if (!filePath.startsWith(INPUT.replace(/\/$/, "") + "/")) throw new Error("Only videos inside the approved New folder can be processed.");
-  if (!/\.mp4$/i.test(filePath)) throw new Error("Only MP4 videos are currently supported.");
+  const inputRoot = INPUT.endsWith("/") ? INPUT.slice(0, -1) : INPUT;
+  if (!filePath.startsWith(inputRoot + "/")) throw new Error("Only videos inside the approved New folder can be processed.");
+  if (!filePath.toLowerCase().endsWith(".mp4")) throw new Error("Only MP4 videos are currently supported.");
   const work = await mkdtemp(join(tmpdir(), "video-pipeline-"));
   const dropboxSource = join(work, "dropbox-source.mp4");
   const cloudinarySource = join(work, "cloudinary-source.mp4");
@@ -239,7 +240,8 @@ const server = http.createServer(async (req, res) => {
     if (typeof body.file_path !== "string" || !body.file_path.startsWith("/")) {
       return send(res, 400, { error: "file_path must be an absolute Dropbox path." });
     }
-    if (!body.file_path.startsWith(INPUT.replace(/\\/$/, "") + "/") || !/\\.mp4$/i.test(body.file_path)) {
+    const inputRoot = INPUT.endsWith("/") ? INPUT.slice(0, -1) : INPUT;
+    if (!body.file_path.startsWith(inputRoot + "/") || !body.file_path.toLowerCase().endsWith(".mp4")) {
       return send(res, 400, { error: "Only MP4 files inside the approved New folder can be processed." });
     }
     // Re-check after reading the request body; concurrent requests can both pass the initial check while their bodies are still arriving.
