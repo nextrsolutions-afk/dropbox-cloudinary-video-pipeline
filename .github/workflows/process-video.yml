@@ -110,7 +110,7 @@ jobs:
               const error = await response.json().catch(() => ({}));
               const code = typeof error.error === 'string' ? error.error : 'unknown_error';
               const detail = typeof error.error_description === 'string'
-                ? error.error_description.replace(/[\\r\\n\\t]/g, ' ').slice(0, 180)
+                ? error.error_description.replace(/[\r\n\t]/g, ' ').slice(0, 180)
                 : 'no additional description';
               console.error('FAIL: Dropbox OAuth rejected the saved credentials (HTTP ' + response.status + ', code: ' + code + ', detail: ' + detail + ').');
               return false;
